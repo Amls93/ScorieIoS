@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LF ResaMn Classifier - Semaforo Produzione</title>
+    <link rel="stylesheet" href="static/style.css?v=20260203a">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>LF Manganese Recovery - Classificatore</h1>
+            <p class="subtitle">Classificazione ResaMn da analisi chimica scoria</p>
+        </header>
+
+        <div class="info-box">
+            <p><strong>Istruzioni:</strong> Incolla i valori degli ossidi dal portale aziendale. Ordine: Al2O3, BaO, CaO, Cr2O3, FeO, MgO, MnO, SiO2, TiO2, V (separati da spazio o tab).</p>
+            <p><strong>Affidabilita:</strong> Il modello individua il <span id="safe-recall">--</span>% delle situazioni pericolose.</p>
+        </div>
+
+        <!-- Legenda -->
+        <div class="legenda">
+            <div class="legenda-item">
+                <span class="dot dot-verde"></span>
+                <span><strong>NORMALE</strong> (0-0.050%)</span>
+            </div>
+            <div class="legenda-item">
+                <span class="dot dot-giallo"></span>
+                <span><strong>ATTENZIONE</strong> (0.060%-0.090%)</span>
+            </div>
+            <div class="legenda-item">
+                <span class="dot dot-rosso"></span>
+                <span><strong>PERICOLO</strong> (>=0.100%)</span>
+            </div>
+        </div>
+
+        <!-- Form Input -->
+        <form id="prediction-form">
+            <div class="form-group">
+                <label for="slag-input">Dati Scoria (Al2O3 BaO CaO Cr2O3 FeO MgO MnO SiO2 TiO2 V)</label>
+                <textarea id="slag-input" name="slag-input" rows="2" placeholder="es: 6,23 0,0211 46,88 0,064 1,77 14,86 1,31 26,54 0,325 NC"></textarea>
+            </div>
+            <div id="parsed-values" class="parsed-values" style="display: none;"></div>
+
+            <button type="submit" class="btn-primary">Analizza</button>
+        </form>
+
+        <!-- Results Section (hidden by default) -->
+        <div id="results" class="results-container" style="display: none;">
+
+            <!-- Semaphore Main Result -->
+            <div id="semaforo" class="semaforo">
+                <div class="semaforo-luce" id="semaforo-luce"></div>
+                <div class="semaforo-classe" id="semaforo-classe">--</div>
+                <div class="semaforo-desc" id="semaforo-desc">--</div>
+            </div>
+
+            <!-- Probabilita -->
+            <h3>Probabilita per classe</h3>
+            <div class="prob-bars">
+                <div class="prob-row">
+                    <span class="prob-label">NORMALE</span>
+                    <div class="prob-bar-bg">
+                        <div class="prob-bar prob-bar-verde" id="bar-normale" style="width: 0%;"></div>
+                    </div>
+                    <span class="prob-pct" id="pct-normale">0%</span>
+                </div>
+                <div class="prob-row">
+                    <span class="prob-label">ATTENZIONE</span>
+                    <div class="prob-bar-bg">
+                        <div class="prob-bar prob-bar-giallo" id="bar-attenzione" style="width: 0%;"></div>
+                    </div>
+                    <span class="prob-pct" id="pct-attenzione">0%</span>
+                </div>
+                <div class="prob-row">
+                    <span class="prob-label">PERICOLO</span>
+                    <div class="prob-bar-bg">
+                        <div class="prob-bar prob-bar-rosso" id="bar-pericolo" style="width: 0%;"></div>
+                    </div>
+                    <span class="prob-pct" id="pct-pericolo">0%</span>
+                </div>
+            </div>
+
+            <!-- Computed Values -->
+            <h3>Valori Calcolati</h3>
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <div class="metric-value" id="computed-sum">--</div>
+                    <div class="metric-label">Somma Ossidi (%)</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="computed-basicity">--</div>
+                    <div class="metric-label">Basicita (CaO/SiO2)</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="computed-ratio">--</div>
+                    <div class="metric-label">Ratio MnO/FeO</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="computed-oxindex">--</div>
+                    <div class="metric-label">OxIndex (FeO+MnO)</div>
+                </div>
+                <div class="metric-card" id="mc-coherence-card">
+                    <div class="metric-value" id="mc-coherence">--</div>
+                    <div class="metric-label">
+                        Indice di Coerenza Modello-MC (%)
+                        <span class="metric-help" id="mc-coherence-help">i</span>
+                    </div>
+                    <div class="metric-tooltip" id="mc-coherence-tooltip"></div>
+                </div>
+            </div>
+
+            <!-- Input Info -->
+            <div id="input-info" class="info-box" style="display: none;">
+                <p><strong>Input parziale:</strong> <span id="missing-info">--</span></p>
+            </div>
+
+            <!-- Warnings -->
+            <div id="warnings" class="warnings-container" style="display: none;"></div>
+
+            <!-- Action Buttons -->
+            <div class="button-group">
+                <button onclick="newPrediction()" class="btn-primary">Nuova Analisi</button>
+                <button onclick="runMonteCarlo()" class="btn-secondary">Simulazione Monte Carlo (3000)</button>
+                <button onclick="copyResult()" class="btn-secondary">Copia Risultato</button>
+            </div>
+
+            <!-- Monte Carlo Section -->
+            <div id="montecarlo-section" style="display: none;">
+                <h3>Valutazione di Robustezza (Monte Carlo)</h3>
+                <div class="mc-result" id="mc-result"></div>
+                <div class="info-box">
+                    <p><strong>Simulazioni:</strong> <span id="mc-simulations">--</span></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div id="loading" class="loading" style="display: none;">
+            <div class="spinner"></div>
+            <p>Analisi in corso...</p>
+        </div>
+    </div>
+
+    <script src="config.js?v=20260203a"></script>
+    <script src="static/app.js?v=20260203d"></script>
+
+    <div id="config-panel" class="config-panel" style="display: none;">
+        <div class="config-content">
+            <h3>Impostazioni App</h3>
+            <div class="form-group">
+                <label for="api-url-input">URL Base API</label>
+                <input type="text" id="api-url-input" placeholder="http://192.168.1.50:8000">
+                <small>Usa l'IP LAN del server o un dominio raggiungibile.</small>
+            </div>
+            <div class="form-group">
+                <label for="safe-recall-input">Affidabilita (%)</label>
+                <input type="text" id="safe-recall-input" placeholder="90.3">
+            </div>
+            <div class="button-group">
+                <button onclick="saveConfig()" class="btn-primary">Salva</button>
+                <button onclick="closeConfig()" class="btn-secondary">Annulla</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="settings-icon" onclick="openConfig()">⚙︎</div>
+</body>
+</html>

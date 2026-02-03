@@ -1,0 +1,8 @@
+{
+  "appId": "com.lfresamn.webapp",
+  "appName": "LF ResaMn",
+  "webDir": "web",
+  "server": {
+    "allowNavigation": ["*"]
+  }
+}
